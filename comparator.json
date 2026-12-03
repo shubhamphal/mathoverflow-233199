@@ -1,0 +1,21 @@
+{
+  "challenge_module": "Challenge",
+  "solution_module": "Solution",
+  "theorem_names": [
+    "Mathoverflow233199.eternal_integer_shifts_classification",
+    "Mathoverflow233199.constrainedResidues_base_collapse",
+    "Mathoverflow233199.piRmc_eternal_shift_formula",
+    "Mathoverflow233199.constrainedResidues_floor_and_prime_square_spikes",
+    "Mathoverflow233199.constrainedResidues_asymptotic_crt_rigidity",
+    "Mathoverflow233199.piRmc_uniform_power_saving_collapse",
+    "Mathoverflow233199.mathoverflow_233199",
+    "Mathoverflow233199.piRmc_uniform_trajectory_asymptotic",
+    "Mathoverflow233199.unconstrained_asymptotic_and_strict_separation"
+  ],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ],
+  "enable_nanoda": true
+}

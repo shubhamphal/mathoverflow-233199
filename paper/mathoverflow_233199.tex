@@ -1,0 +1,1304 @@
+\documentclass[11pt,reqno]{amsart}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+
+\setlength{\textwidth}{6.1in}
+\setlength{\textheight}{8.6in}
+\calclayout
+\setlength{\emergencystretch}{1.5em}
+
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\newcommand{\N}{\mathbb{N}}
+\newcommand{\Z}{\mathbb{Z}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\C}{\mathbb{C}}
+\newcommand{\F}{\mathbb{F}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\cA}{\mathcal{A}}
+\newcommand{\cB}{\mathcal{B}}
+\newcommand{\cC}{\mathcal{C}}
+\newcommand{\cE}{\mathcal{E}}
+\newcommand{\cG}{\mathcal{G}}
+\newcommand{\one}{\mathbf{1}}
+\newcommand{\rmc}{\mathrm{rm}_c}
+\newcommand{\rmu}{\mathrm{rm}}
+\newcommand{\li}{\mathrm{li}}
+\newcommand{\Realpart}{\mathrm{Re}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\leandecl}[2]{\texttt{\detokenize{#1}} (\texttt{\#L#2})}
+
+\title[Constrained Eratosthenes Random Model of Primes]{Asymptotic Collapse
+of a Constrained Eratosthenes Random Model of Primes}
+
+\author{Shubham Milind Phal}
+\author{Gemini (Google DeepMind)}
+\date{December 3, 2026}
+
+\subjclass[2020]{Primary 11N05, 11K65; Secondary 11L05, 11N36, 11M06.}
+\keywords{Random model of primes, primorial sieve, Kloosterman sums, Mordell
+fourth moment, hyperbolic equidistribution, Chinese remainder rigidity, Prime
+Number Theorem, Mertens third theorem, Lean 4 formalization.}
+
+\begin{document}
+
+\begin{abstract}
+For each positive integer $x$, let $P(y) = \prod_{p \le y} p$ denote the
+primorial over primes $p \le y$, let $\cC(x)$ denote the set of residues
+$a \in \{0, 1, \dots, P(\lfloor\sqrt{x}\rfloor) - 1\}$ satisfying the
+divisor-size constraint $\gcd(n + a, P(\lfloor\sqrt{n}\rfloor)) \le n$ for
+every $1 \le n \le x$, and define the Eratosthenes trial-division counting
+trajectory
+$\pi_{\rmc}(x, a) = \#\{1 \le n \le x :
+\gcd(n + a, P(\lfloor\sqrt{n}\rfloor)) = 1\} - 1$. Whereas the unconstrained
+expectation over a uniform residue $a$ modulo $P(\lfloor\sqrt{x}\rfloor)$
+satisfies $\E[\pi_{\rmu}(x)] \sim 2 e^{-\gamma} x / \log x$, we prove that
+the constrained expectation $\E[\pi_{\rmc}(x)]$ over a uniform residue
+$a \in \cC(x)$ collapses to the Prime Number Theorem asymptotic
+$\E[\pi_{\rmc}(x)] \sim x / \log x$, strictly reducing the leading factor
+from $2 e^{-\gamma} \approx 1.12292$ to $1$. More strongly, we establish
+quantitative Chinese remainder rigidity: for all sufficiently large $x$ and
+every $a \in \cC(x)$, there exists a unique offset $k$ in the $44$-element
+eternal shift set $\cE = \{0, 1, \dots, 24\} \cup \{30, 31, \dots, 48\}$
+such that $a \equiv -k \pmod{P(\lfloor\sqrt{x} - 2 x^{15/32}\rfloor)}$. The
+inductive prime-by-prime elimination combines Mordell's exact fourth-moment
+Kloosterman identity
+$\sum_{u, v \in \F_q} |K(u, v; q)|^4 = 3 q^2 (q - 1)(q - 2)$ with an
+odd-squarefree hyperbolic sieve in short intervals
+$(q^2, q^2 + 3 q^{31/16})$. Consequently,
+$\max_{a \in \cC(x)} |\pi_{\rmc}(x, a) - \pi(x)| \le 5 x^{31/32}$ and
+$|\E[\pi_{\rmc}(x)] - \pi(x)| \le 5 x^{31/32}$ eventually, so every
+realization in $\cC(x)$ satisfies $\pi_{\rmc}(x, a) \sim x / \log x$
+uniformly despite unbounded prime-square spikes
+$|\cC(p^2)| \ge 44(p - 1) + 1$ for all primes $p \ge 11$ alongside the
+universal floor $|\cC(x)| \ge 44$ for all $x \ge 49$. All results, including
+self-contained proofs of the Prime Number Theorem and Mertens' third
+theorem, are formalized and verified in Lean 4.
+\end{abstract}
+
+\maketitle
+
+\section{Introduction}\label{sec:intro}
+
+\subsection{The constrained Eratosthenes random model}\label{subsec:model}
+
+Probabilistic models of the prime numbers originate with Cram\'er
+\cite{Cra36}, who modeled primality of integers $n \ge 3$ by independent
+Bernoulli variables of parameter $1 / \log n$, and Hawkins \cite{Haw57}, who
+introduced a sequential random analogue of the sieve of Eratosthenes; see
+Granville \cite{Gra95} for a systematic comparison between independent models
+and finite-sieve correlations. Because the classical prime-counting function
+$\pi(x) = \#\{p \le x : p \text{ prime}\}$ admits the exact Eratosthenes
+trial-division representation
+\begin{equation}\label{eq:pi-trial}
+  \pi(x) = \sum_{\substack{1 \le n \le x \\
+    \gcd(n, P(\lfloor\sqrt{n}\rfloor)) = 1}} 1 - 1,
+  \qquad
+  P(y) = \prod_{\substack{p \le y \\ p \text{ prime}}} p,
+\end{equation}
+a natural multiplicative random model replaces the deterministic sequence $n$
+by a randomly shifted sequence $n + a$, where $a$ is drawn uniformly from
+$\{0, 1, \dots, P(\lfloor\sqrt{x}\rfloor) - 1\}$ (equivalently, the residues
+$a \bmod p$ for primes $p \le \sqrt{x}$ are mutually independent and uniform
+on $\Z / p\Z$):
+\begin{equation}\label{eq:pirm-def}
+  \pi_{\rmu}(x, a) = \sum_{\substack{1 \le n \le x \\
+    \gcd(n + a, P(\lfloor\sqrt{n}\rfloor)) = 1}} 1 - 1.
+\end{equation}
+By linearity of expectation and Mertens' third theorem \cite{Mer74}, the
+unconstrained expectation obeys
+\begin{equation}\label{eq:pirm-asymp}
+  \E[\pi_{\rmu}(x)]
+  = \sum_{n = 1}^{x} \prod_{\substack{p \le \sqrt{n} \\ p \text{ prime}}}
+      \left(1 - \frac{1}{p}\right) - 1
+  \sim 2 e^{-\gamma} \frac{x}{\log x},
+\end{equation}
+where $\gamma = 0.57721566\dots$ is the Euler--Mascheroni constant and
+$2 e^{-\gamma} = 1.12291896\dots > 1$. This $12.29\%$ overshoot reflects the
+classical Legendre-sieve discrepancy at the truncation threshold $\sqrt{x}$:
+an unrestricted shift $n + a$ may be divisible by large squarefree divisors
+$d \mid P(\lfloor\sqrt{n}\rfloor)$ with $d > n$, whereas for the genuine
+prime-counting trajectory $a = 0$ every positive divisor of $n$ is
+automatically at most $n$.
+
+In March 2016, \code{user45947} \cite{use16} posed MathOverflow question
+233199 (asked March 9, 2016, edited March 28, 2016, with comments by
+\code{reuns} and \code{user45947} confirming the uniform distribution of $a$
+on $\{0, 1, \dots, P(\lfloor\sqrt{x}\rfloor) - 1\}$, and referencing a
+truncated Legendre-sieve calculation of \code{Lucia} on MathOverflow question
+203641). Imposing the single pointwise divisor-size constraint
+$\gcd(n + a, P(\lfloor\sqrt{n}\rfloor)) \le n$ for every $1 \le n \le x$
+defines the nonempty constrained residue space
+\begin{equation}\label{eq:cx-def}
+  \cC(x) = \bigl\{a \in \{0, 1, \dots, P(\lfloor\sqrt{x}\rfloor) - 1\} :
+    \forall n \in \{1, \dots, x\},\
+    \gcd(n + a, P(\lfloor\sqrt{n}\rfloor)) \le n\bigr\},
+\end{equation}
+which contains $a = 0$ for every $x \in \N$, together with the conditional
+expectation
+\begin{equation}\label{eq:epirmc-def}
+  \E[\pi_{\rmc}(x)]
+  = \frac{1}{|\cC(x)|} \sum_{a \in \cC(x)} \pi_{\rmc}(x, a),
+\end{equation}
+where $\pi_{\rmc}(x, a)$ denotes the trajectory \eqref{eq:pirm-def} for
+$a \in \cC(x)$. Note that for every $1 \le n \le x$ one has
+$P(\lfloor\sqrt{n}\rfloor) \mid P(\lfloor\sqrt{x}\rfloor)$, so both
+admissibility and $\pi_{\rmc}(x, a)$ depend only on $a$ modulo
+$P(\lfloor\sqrt{x}\rfloor)$. Observing numerically at
+$x = p_{41}^2 - 1 = 179^2 - 1 = 32040$ that the unconstrained sample space of
+cardinality $P(173) > 1.66 \times 10^{68}$ collapses to only $88$ surviving
+residues whose trajectories tightly track $\pi(x)$, \code{user45947} sought
+the asymptotic behavior of $\E[\pi_{\rmc}(x)]$, predicting
+$\E[\pi_{\rmc}(x)] \sim x / \log x$ and suggesting further that every
+individual realization in $\cC(x)$ exhibits the same asymptotic behavior.
+
+The primorial $P(y)$, sample space $\cC(x)$, trajectory $\pi_{\rmc}(x, a)$,
+constrained expectation $\E[\pi_{\rmc}(x)]$, and unconstrained expectation
+$\E[\pi_{\rmu}(x)]$ are formalized respectively as \leandecl{primorial}{59},
+\leandecl{constrainedResidues}{64}, \leandecl{piRmc}{70},
+\leandecl{expectedPiRmc}{75}, and \leandecl{expectedPiRm}{80} in the
+companion Lean 4 module \code{Mathoverflow233199.lean}.
+
+\subsection{Main results}\label{subsec:results}
+
+We resolve both the main asymptotic problem and the stronger uniform
+pointwise trajectory conjecture of \code{user45947} \cite{use16}
+unconditionally, and uncover the exact arithmetic mechanism governing
+$\cC(x)$, including the origin of the empirical count $88 = 2 \times 44$.
+
+\begin{theorem}[Main asymptotic theorem;
+  \leandecl{mathoverflow_233199}{5839}]\label{thm:main}
+As $x \to \infty$ through positive integers,
+\[
+  \lim_{x \to \infty} \frac{\E[\pi_{\rmc}(x)]}{x / \log x} = 1.
+\]
+\end{theorem}
+
+Theorem~\ref{thm:main} follows from a much sharper deterministic statement
+that bypasses sieve cancellation altogether: up to a uniform power-saving
+error of order $O(x^{31/32})$, every trajectory $\pi_{\rmc}(x, a)$ with
+$a \in \cC(x)$ coincides with a bounded shift of the true prime-counting
+function $\pi(x)$.
+
+\begin{theorem}[Uniform power-saving collapse and trajectory asymptotic]\label{thm:collapse}
+\leavevmode
+\begin{enumerate}[label=\textup{(\arabic*)},leftmargin=2.2em]
+\item \textup{(\leandecl{piRmc_uniform_power_saving_collapse}{5829})}
+  There exists $X_0 \in \N$ such that for every integer $x \ge X_0$ and every
+  $a \in \cC(x)$,
+  \[
+    \bigl|\pi_{\rmc}(x, a) - \pi(x)\bigr| \le 5 x^{31/32}
+    \qquad\text{and}\qquad
+    \bigl|\E[\pi_{\rmc}(x)] - \pi(x)\bigr| \le 5 x^{31/32}.
+  \]
+  In particular, $\E[\pi_{\rmc}(x)]$ agrees with $\pi(x)$, and hence with the
+  logarithmic integral $\li(x)$, to every logarithmic order.
+\item \textup{(\leandecl{piRmc_uniform_trajectory_asymptotic}{5883})}
+  For every $\varepsilon > 0$, there exists $X_\varepsilon \in \N$ such that
+  for every integer $x \ge X_\varepsilon$ and every $a \in \cC(x)$,
+  \[
+    \left|\frac{\pi_{\rmc}(x, a)}{x / \log x} - 1\right| < \varepsilon.
+  \]
+\end{enumerate}
+\end{theorem}
+
+The structural source of Theorem~\ref{thm:collapse} is an exact
+classification of globally admissible integer shifts together with
+quantitative Chinese remainder rigidity of $\cC(x)$ across all primes up to
+$\sqrt{x} - 2 x^{15/32}$. The eternal shift set $\cE$, the global integer
+admissibility predicate, and the finite boundary bias $c_k$ are formalized as
+\leandecl{eternalShifts}{85}, \leandecl{IsEternalIntegerShift}{89}, and
+\leandecl{shiftBias}{94}.
+
+\begin{theorem}[Classification of the $44$ eternal shifts and exact shift
+  identity]\label{thm:eternal}
+Define the finite set
+\[
+  \cE = \{0, 1, \dots, 24\} \cup \{30, 31, \dots, 48\},
+  \qquad |\cE| = 44.
+\]
+\begin{enumerate}[label=\textup{(\arabic*)},leftmargin=2.2em]
+\item \textup{(\leandecl{eternal_integer_shifts_classification}{5759})}
+  An integer $a \in \Z$ satisfies
+  $\gcd(n + a, P(\lfloor\sqrt{n}\rfloor)) \le n$ for every integer $n \ge 1$
+  if and only if $a = -k$ for some $k \in \cE$.
+\item \textup{(\leandecl{constrainedResidues_base_collapse}{5767})}
+  For every integer $Q_0 \ge 7$, every integer $x \ge P(Q_0)$, and every
+  $a \in \cC(x)$, there exists a unique $k \in \cE$ such that
+  $P(Q_0) \mid (a + k)$.
+\item \textup{(\leandecl{piRmc_eternal_shift_formula}{5774})}
+  For every $k \in \cE$, every integer $X \ge 55$, every integer
+  $y \ge \lfloor\sqrt{X}\rfloor$, and every $a \in \N$ with
+  $P(y) \mid (a + k)$,
+  \[
+    \pi_{\rmc}(X, a) = \pi(X - k) + c_k,
+  \]
+  where $c_k \in \Z$ is the explicit finite boundary constant
+  \[
+    c_k = \#\bigl\{1 \le n \le 55 :
+      \gcd(|n - k|, P(\lfloor\sqrt{n}\rfloor)) = 1\bigr\}
+      - 1 - \pi(55 - k),
+  \]
+  which satisfies $c_0 = 0$, $0 \le c_k \le 14$, and
+  $\sum_{k \in \cE} c_k = 325$.
+\end{enumerate}
+\end{theorem}
+
+\begin{theorem}[Cardinality phase diagram and quantitative CRT
+  rigidity]\label{thm:crt}
+\leavevmode
+\begin{enumerate}[label=\textup{(\arabic*)},leftmargin=2.2em]
+\item \textup{(\leandecl{constrainedResidues_floor_and_prime_square_spikes}{5784})}
+  For every integer $x \ge 49$, one has $|\cC(x)| \ge 44$.
+\item \textup{(\leandecl{constrainedResidues_floor_and_prime_square_spikes}{5784})}
+  For every prime $p \ge 11$, one has $|\cC(p^2)| \ge 44(p - 1) + 1$; in
+  particular, the function $x \mapsto |\cC(x)|$ is unbounded above and
+  satisfies $\limsup_{x \to \infty} |\cC(x)| / \sqrt{x} \ge 44$.
+\item \textup{(\leandecl{constrainedResidues_asymptotic_crt_rigidity}{5801})}
+  There exists an integer $X_0 \ge 49$ such that for every integer
+  $x \ge X_0$ and every $a \in \cC(x)$, there exists a unique $k \in \cE$
+  satisfying
+  \[
+    a \equiv -k
+      \pmod{P\bigl(\lfloor\sqrt{x} - 2 x^{15/32}\rfloor\bigr)}.
+  \]
+  Consequently, $|\cC(x)| = 44$ whenever $x \ge X_0$ and no prime lies in the
+  short interval $(\sqrt{x} - 2 x^{15/32}, \sqrt{x}]$.
+\end{enumerate}
+\end{theorem}
+
+\begin{theorem}[Unconstrained asymptotic and strict Mertens
+  separation]\label{thm:mertens}
+Formalized as \leandecl{unconstrained_asymptotic_and_strict_separation}{5929},
+for every $x \in \N$,
+\[
+  \E[\pi_{\rmu}(x)]
+  = \sum_{n = 1}^{x} \prod_{\substack{p \le \sqrt{n} \\ p \text{ prime}}}
+      \left(1 - \frac{1}{p}\right) - 1,
+\]
+and as $x \to \infty$ through positive integers,
+\[
+  \lim_{x \to \infty} \frac{\E[\pi_{\rmu}(x)]}{x / \log x}
+    = 2 e^{-\gamma} > 1
+  \qquad\text{and}\qquad
+  \lim_{x \to \infty} \frac{\E[\pi_{\rmc}(x)]}{\E[\pi_{\rmu}(x)]}
+    = \frac{e^{\gamma}}{2} < 1.
+\]
+\end{theorem}
+
+\subsection{Proof architecture and key obstacles}\label{subsec:arch}
+
+A direct evaluation of $\E[\pi_{\rmc}(x)]$ through the truncated Legendre
+sieve, as proposed in \cite{use16}, confronts a severe oscillation barrier:
+among squarefree divisors $d \mid P(\lfloor\sqrt{x}\rfloor)$ with $d \le x$,
+the M\"obius remainder sum
+$\sum_{d} \mu(d)\one_{\{|A_d(a)| = \lfloor x / d \rfloor + 1\}}$ involves
+superpolynomially many nonzero terms whose signs resist termwise estimation.
+Instead, we exploit the simultaneous multiplicative rigidity of the
+inequalities $\gcd(n + a, P(\lfloor\sqrt{n}\rfloor)) \le n$ across all scales
+$1 \le n \le x$. Table~\ref{tab:modules} summarizes the six modules of the
+proof and the companion formalization.
+
+\begin{table}[ht]
+\centering
+\caption{Modular organization of the proof in \code{Mathoverflow233199.lean}.}
+\label{tab:modules}
+\footnotesize
+\begin{tabular}{@{}clll@{}}
+\toprule
+Mod. & Lines & Mathematical content & Principal results \\
+\midrule
+1 & \texttt{\#L99--\#L632} & Bertrand primorial growth, eternal shifts, shift law & Thm.~\ref{thm:eternal}, Thm.~\ref{thm:crt}(1) \\
+2 & \texttt{\#L633--\#L888} & Prime-square CRT lifts and witness elimination & Thm.~\ref{thm:crt}(2) \\
+3 & \texttt{\#L889--\#L1675} & Mordell fourth moment and hyperbolic counts & Props.~\ref{prop:mordell}, \ref{prop:hyp} \\
+4 & \texttt{\#L1676--\#L2820} & Odd-squarefree hyperbolic sieve and CRT rigidity & Thm.~\ref{thm:crt}(3), Thm.~\ref{thm:collapse}(1) \\
+5 & \texttt{\#L2821--\#L4240} & Rectangular-contour Newman--Zagier PNT & Thm.~\ref{thm:main}, Thm.~\ref{thm:collapse}(2) \\
+6 & \texttt{\#L4241--\#L5755} & Frullani--Euler $\gamma$ and Mertens' third theorem & Thm.~\ref{thm:mertens} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Three structural features drive the argument.
+
+\medskip
+\noindent\textbf{1. The prime-by-prime propagation barrier.}
+Theorem~\ref{thm:eternal}(2) requires $x \ge P(Q_0) = \exp((1 + o(1))Q_0)$,
+so applied directly it freezes only the primes $p \le (1 + o(1))\log x$,
+which is exponentially smaller than $\sqrt{x}$ and far too weak to control
+$\pi_{\rmc}(x, a)$. To propagate rigidity from a fixed threshold $Q_0$ all
+the way up to $Y(x) = \lfloor\sqrt{x} - 2 x^{15/32}\rfloor$, we induct prime
+by prime. Assuming $a \equiv -k \pmod{P(q - 1)}$ with $k \in \cE$ and
+supposing $q \nmid (a + k)$, write $r \equiv -(a + k) \pmod q$ in
+$\F_q^\times$. Forcing a violation
+$\gcd(n + a, P(\lfloor\sqrt{n}\rfloor)) > n$ at $n = m + k \in (q^2, x]$
+requires an integer $m \in (q^2, q^2 + o(q^2))$ satisfying simultaneously
+$m \equiv r \pmod q$ and the large smooth squarefree divisor inequality
+$q \cdot \gcd(m, P(q - 1)) > m + 48$. First-moment averaging over
+$m = q s + r$ with $s \in (q, (1 + \varepsilon)q]$ falls short in
+$\log\gcd(m, P(q - 1))$ by $O(\log(1/\varepsilon))$, fixing $s$ modulo a
+small primorial loses in window length precisely what it gains in forced
+divisors, and bilinear Cauchy--Schwarz bounds on $m = u v w \equiv r \pmod q$
+miss $\gcd(m, P(q - 1)) > q$ because $2\alpha + \beta = 2$ with $2\alpha > 1$
+forces $\alpha + \beta = 2 - \alpha < 3/2$.
+
+\medskip
+\noindent\textbf{2. Elementary fourth-moment Kloosterman elimination and a
+zero-wrap sieve.}
+We instead construct $m = 2 u v$ with $u \in (q - 2K, q - K]$ odd and
+squarefree and $v \in (\tfrac{q + 1}{2} + \lfloor 3K/2 \rfloor,
+\tfrac{q + 1}{2} + 2K]$, where $K = \lfloor q^{15/16} \rfloor$. Every such
+pair satisfies $q^2 < m < m + 48 < q^2 + 3 q^{31/16}$, $2 u \mid P(q - 1)$
+(as $u < q$ is odd and squarefree), and
+$2 q u > 2 q(q - 2K) > m + 48$. Crucially, any power-saving Kloosterman bound
+$|K(a, b; q)| \ll q^{1 - \theta}$ with $\theta > 0$ suffices to solve
+$2 u v \equiv r \pmod q$ in such short windows: rather than invoking Weil's
+algebro-geometric $\theta = 1/2$ estimate \cite{IK04}, we prove Mordell's
+elementary fourth-moment identity \cite{Mor32} directly, obtaining
+$\theta = 1/4$ with explicit factor $3^{1/4}$. Moreover, since
+$\sum_{p \ge 3} p^{-2} < 211/900 < 1/4$, no M\"obius inclusion--exclusion is
+needed to sieve for squarefree odd $u$: a single union bound split at
+$D = \lfloor 10 q^{1/16} \rfloor$ handles odd primes $3 \le \ell \le D$ via
+incomplete Kloosterman equidistribution with total error
+$O(D q^{3/4}(\log q)^2) = O(q^{13/16}(\log q)^2) = o(q^{7/8})$, and handles
+$d > D$ by fiber uniqueness of $v \bmod q$ given $u$, contributing at most
+$K / D + \sqrt{q} \le 0.11 q^{7/8} + q^{1/2}$ against a main term exceeding
+$0.18 q^{7/8}$. Parameterizing odd multiples $u = s(2 t + 1)$ and shifting
+$t \mapsto t + (q + 1)/2$ lands strictly inside $\{(q + 1)/2, \dots, q - 1\}$
+with zero modular wrap-around while satisfying
+$2(t + (q + 1)/2) \equiv 2 t + 1 \pmod q$.
+
+\medskip
+\noindent\textbf{3. Coexistence of unbounded spikes and uniform collapse.}
+Theorem~\ref{thm:crt}(2) rules out the naive expectation that $|\cC(x)|$
+remains bounded: at every prime square $x = p^2$ with $p \ge 11$, the newly
+activated prime $p$ leaves $p - 1$ unconstrained lifts above each of the $44$
+eternal shifts (plus $a = 0$), so $|\cC(p^2)| \ge 44(p - 1) + 1 \to \infty$.
+Nevertheless, because every prime $p \le Y = \lfloor\sqrt{x} - 2 x^{15/32}\rfloor$
+is already locked to $-k$, the coprimality indicator
+$\gcd(n + a, P(\lfloor\sqrt{n}\rfloor)) = 1$ on the entire prefix
+$1 \le n \le Y^2$ is unaffected by the unfrozen primes in $(Y, \sqrt{x}]$,
+and the complementary suffix $(Y^2, x]$ has length at most
+$\tfrac{9}{2} x^{31/32}$.
+
+\begin{remark}[Finite-scale plateaus and the count $|\cC(32040)| = 88$]\label{rem:numeric}
+Theorem~\ref{thm:crt} accounts directly for the empirical behavior of
+$|\cC(x)|$ at small and intermediate horizons. After $|\cC(48)| = 25$ and the
+prime-square spikes $|\cC(49)| = 172$ and $|\cC(121)| = 574$, the minimal
+value $|\cC(x)| = 44$ for $x \ge 49$ is first attained across the entire
+plateau $x \in [1234, 1368]$ (up to $37^2 - 1 = 1368$, before spiking to
+$|\cC(1369)| = 1621$), immediately after the unique non-eternal survivor
+$a = 84106011966 \bmod P(31)$ in $\cC(1233)$ is eliminated at $n = 1234$ via
+$\gcd(1234 + a, P(31)) = 3410 > 1234$. Likewise, at the horizon
+$x = p_{41}^2 - 1 = 179^2 - 1 = 32040$ computed in \cite{use16}, all primes
+up to $p_{39} = 167$ have already collapsed onto $-\cE$, while across the
+narrow interval $[173^2, 179^2 - 1] = [29929, 32040]$ the penultimate prime
+$p_{40} = 173$ retains precisely two surviving residues above each
+$k \in \cE$, yielding $|\cC(32040)| = 2 \times 44 = 88$.
+\end{remark}
+
+\section{Primorial Growth, Eternal Shifts, and the Shift Identity}\label{sec:eternal}
+
+\subsection{Bertrand growth of primorials}\label{subsec:primorial}
+
+For each $y \in \N$, recall $P(y) = \prod_{1 \le p \le y,\, p \text{ prime}} p$,
+which takes the initial values $P(0) = P(1) = 1$, $P(2) = 2$,
+$P(3) = P(4) = 6$, $P(5) = P(6) = 30$, and $P(7) = 210$
+(\leandecl{primorial_small}{168}), and obeys the multiplicative recursion
+$P(y + 1) = (y + 1) P(y)$ when $y + 1$ is prime and $P(y + 1) = P(y)$
+otherwise (\leandecl{primorial_succ}{119}), with $\gcd(p, P(y)) = 1$ whenever
+$p > y$ is prime (\leandecl{coprime_prime_primorial}{164}).
+
+\begin{lemma}[Quadratic lower bound for primorials;
+  \leandecl{primorial_gt_two_sq}{184},
+  \leandecl{primorial_sqrt_gt}{228}]\label{lem:primorial}
+For every integer $m \ge 7$, one has $P(m) > 2 m^2$. Consequently, for every
+integer $k \ge 49$, one has $P(\lfloor\sqrt{k}\rfloor) > k$.
+\end{lemma}
+
+\begin{proof}
+We induct strongly on $m \ge 7$. For $7 \le m \le 10$,
+$P(m) \ge P(7) = 210 > 200 \ge 2 m^2$. For $11 \le m \le 13$, divisibility
+$11 \cdot P(7) = 2310 \mid P(m)$ yields
+$P(m) \ge 2310 > 338 = 2 \cdot 13^2 \ge 2 m^2$. For $m \ge 14$, set
+$r = \lfloor m / 2 \rfloor$, so $7 \le r < m$ and $m \le 2 r + 1$. By
+Bertrand's postulate there exists a prime $p$ satisfying $r < p \le 2 r \le m$;
+then $p \ge 8$ and $\gcd(p, P(r)) = 1$, whence $p P(r) \mid P(m)$. Applying
+the induction hypothesis $P(r) \ge 2 r^2 + 1$ together with $r \ge 7$ gives
+\[
+  P(m) \ge p(2 r^2 + 1) \ge 8(2 r^2 + 1) = 16 r^2 + 8
+  > 8 r^2 + 8 r + 2 = 2(2 r + 1)^2 \ge 2 m^2.
+\]
+Now let $k \ge 49$ and set $s = \lfloor\sqrt{k}\rfloor \ge 7$. Then
+$k < (s + 1)^2 = s^2 + 2 s + 1 \le 2 s^2 < P(s)$.
+\end{proof}
+
+\subsection{Classification of eternal shifts and base collapse}\label{subsec:base}
+
+\begin{proof}[Proof of Theorem~\ref{thm:eternal}\textup{(1)}]
+For the sufficiency direction (\leandecl{nat_gcd_le_self_of_mem_eternal}{253}),
+suppose first that $a = -k$ with $k \in \cE$, and let $n \ge 1$. If $n > k$,
+then $|n - k| = n - k$ satisfies $1 \le n - k \le n$, so
+$\gcd(|n - k|, P(\lfloor\sqrt{n}\rfloor)) \le n - k \le n$. If
+$1 \le n \le k \le 48$, we distinguish five ranges:
+\begin{enumerate}[label=\textup{(\roman*)},leftmargin=2.4em]
+\item $1 \le n \le 3$: $\lfloor\sqrt{n}\rfloor = 1$ and $P(1) = 1 \le n$;
+\item $4 \le n \le 5$: $\lfloor\sqrt{n}\rfloor = 2$ and $P(2) = 2 \le n$;
+\item $6 \le n \le 24$: $\lfloor\sqrt{n}\rfloor \le 4$, so
+  $P(\lfloor\sqrt{n}\rfloor) \mid P(4) = 6$ and
+  $\gcd(|n - k|, P(\lfloor\sqrt{n}\rfloor)) \le 6 \le n$;
+\item $25 \le n \le 29$: since $k \ge n \ge 25$ and $k \in \cE$, necessarily
+  $30 \le k \le 48$, so $1 \le k - n \le 23 < 25 \le n$ and
+  $\gcd(k - n, P(5)) \le k - n < n$;
+\item $30 \le n \le 48$: $\lfloor\sqrt{n}\rfloor \le 6$, so
+  $P(\lfloor\sqrt{n}\rfloor) \mid P(6) = 30$ and
+  $\gcd(|n - k|, P(\lfloor\sqrt{n}\rfloor)) \le 30 \le n$.
+\end{enumerate}
+
+Conversely, suppose $a \in \Z$ satisfies
+$\gcd(n + a, P(\lfloor\sqrt{n}\rfloor)) \le n$ for every $n \ge 1$
+(\leandecl{isEternalIntegerShift_iff_aux}{287}). If $a = b \ge 1$, put
+$m = \max(7, b)$. Lemma~\ref{lem:primorial} gives
+$P(m) > 2 m^2 > m^2 + m \ge m^2 + b$, so $n = P(m) - b$ satisfies
+$n \ge m^2 \ge 49$, $\lfloor\sqrt{n}\rfloor \ge m$, and $n + b = P(m)$. Thus
+$P(m)$ divides both $n + b$ and $P(\lfloor\sqrt{n}\rfloor)$, giving
+$\gcd(n + b, P(\lfloor\sqrt{n}\rfloor)) \ge P(m) = n + b > n$, a
+contradiction. If instead $a = -k$ with $k \in \N \setminus \cE$, then either
+$25 \le k \le 29$ or $k \ge 49$. Evaluating at $n = k \ge 1$ gives
+$\gcd(0, P(\lfloor\sqrt{k}\rfloor)) = P(\lfloor\sqrt{k}\rfloor)$, which
+equals $P(5) = 30 > k$ when $25 \le k \le 29$ and exceeds $k$ by
+Lemma~\ref{lem:primorial} when $k \ge 49$, again a contradiction. Finally,
+$\{0, \dots, 24\}$ and $\{30, \dots, 48\}$ are disjoint of sizes $25$ and
+$19$, so $|\cE| = 44$ (\leandecl{card_eternalShifts}{242}).
+\end{proof}
+
+\begin{proof}[Proof of Theorem~\ref{thm:eternal}\textup{(2)}]
+To verify \leandecl{base_primorial_collapse}{417}, fix integers $Q_0 \ge 7$
+and $x \ge M = P(Q_0) \ge 210$, and let $a \in \cC(x)$. Write
+$r = a \bmod M \in \{0, \dots, M - 1\}$, and set $k = 0$ if $r = 0$ and
+$k = M - r \in \{1, \dots, M - 1\}$ if $r \ge 1$. Then $M \mid (a + k)$ and
+$0 \le k < M \le x$. Suppose for contradiction that $k \notin \cE$; then
+$1 \le k \le x$, and one of three cases holds:
+\begin{enumerate}[label=\textup{(\roman*)},leftmargin=2.4em]
+\item If $25 \le k \le 29$, then $\lfloor\sqrt{k}\rfloor = 5 \le Q_0$, so
+  $P(5) = 30 \mid M \mid (k + a)$ and $\gcd(k + a, P(5)) = 30 > k$.
+\item If $k \ge 49$ and $\lfloor\sqrt{k}\rfloor \le Q_0$, then
+  $P(\lfloor\sqrt{k}\rfloor) \mid M \mid (k + a)$, so
+  $\gcd(k + a, P(\lfloor\sqrt{k}\rfloor)) = P(\lfloor\sqrt{k}\rfloor) > k$ by
+  Lemma~\ref{lem:primorial}.
+\item If $k \ge 49$ and $\lfloor\sqrt{k}\rfloor > Q_0$, then $M = P(Q_0)$
+  divides both $k + a$ and $P(\lfloor\sqrt{k}\rfloor)$, yielding
+  $\gcd(k + a, P(\lfloor\sqrt{k}\rfloor)) \ge M > k$.
+\end{enumerate}
+Every case contradicts $a \in \cC(x)$, so $k \in \cE$. If $k' \in \cE$ also
+satisfies $M \mid (a + k')$, then $M \mid (k' - k)$ with
+$|k' - k| \le 48 < 210 \le M$, forcing $k' = k$.
+\end{proof}
+
+\subsection{Cardinality floor, prime-square spikes, and exact shift counts}\label{subsec:spikes}
+
+\begin{proof}[Proof of Theorem~\ref{thm:crt}\textup{(1)--(2)}]
+For $x \ge 49$, one has $\lfloor\sqrt{x}\rfloor \ge 7$ and
+$M = P(\lfloor\sqrt{x}\rfloor) \ge 210 > 48$. Define $\iota : \cE \to \N$ by
+$\iota(0) = 0$ and $\iota(k) = M - k$ for $k \ge 1$
+(\leandecl{eternalRes}{351}). Since $P(\lfloor\sqrt{n}\rfloor) \mid M \mid
+(\iota(k) + k)$ for every $1 \le n \le x$, we have
+$\gcd(n + \iota(k), P(\lfloor\sqrt{n}\rfloor)) =
+\gcd(|n - k|, P(\lfloor\sqrt{n}\rfloor)) \le n$ by
+Theorem~\ref{thm:eternal}(1), so $\iota(\cE) \subseteq \cC(x)$
+(\leandecl{eternalRes_mem_constrained}{359}). As $\iota$ is injective on
+$\cE$ (\leandecl{eternalRes_injOn}{382}), $|\cC(x)| \ge |\cE| = 44$
+(\leandecl{card_constrainedResidues_ge_44}{399}).
+
+For part~(2) (\leandecl{card_constrainedResidues_prime_sq_ge}{639}), let
+$p \ge 11$ be prime, so $\lfloor\sqrt{p^2}\rfloor = p$ and $P(p) = p M$ with
+$M = P(p - 1) \ge P(7) = 210 > 48$ and $\gcd(p, M) = 1$. (When $p = 7$,
+$P(6) = 30 < 48$ merges pairs $k$ and $k + 30$, producing $|\cC(49)| = 172$.)
+For $(k, j) \in \cE \times \{0, \dots, p - 1\}$, define
+\[
+  \Phi(k, j) = \bigl(M j + (p M - k)\bigr) \bmod (p M)
+    \in \{0, \dots, p M - 1\}.
+\]
+Then $M \mid (\Phi(k, j) + k)$ for every pair $(k, j)$, and $\Phi$ is
+injective on $\cE \times \{0, \dots, p - 1\}$: if
+$\Phi(k_1, j_1) = \Phi(k_2, j_2)$, reducing modulo $M$ yields
+$M \mid (k_1 - k_2)$ with $|k_1 - k_2| \le 48 < M$, hence $k_1 = k_2$, after
+which reducing modulo $p$ gives $M j_1 \equiv M j_2 \pmod p$ and thus
+$j_1 = j_2$ since $\gcd(p, M) = 1$. For every $1 \le n < p^2$, one has
+$\lfloor\sqrt{n}\rfloor \le p - 1$, so $P(\lfloor\sqrt{n}\rfloor) \mid M$ and
+$\gcd(n + \Phi(k, j), P(\lfloor\sqrt{n}\rfloor)) =
+\gcd(|n - k|, P(\lfloor\sqrt{n}\rfloor)) \le n$. At $n = p^2$, whenever
+$p \nmid \Phi(k, j)$, coprimality $\gcd(p, p^2 + \Phi(k, j)) = 1$ yields
+\[
+  \gcd\bigl(p^2 + \Phi(k, j), p M\bigr)
+  = \gcd\bigl(p^2 + \Phi(k, j), M\bigr)
+  = \gcd(p^2 - k, M) \le p^2.
+\]
+Since $\gcd(p, M) = 1$, for each fixed $k \in \cE$ the congruence
+$M j - k \equiv 0 \pmod p$ has a unique root $j \in \{0, \dots, p - 1\}$,
+leaving $p - 1$ admissible lifts $\Phi(k, j) \in \cC(p^2)$. Moreover, for
+$k = 0$ the excluded root $j = 0$ gives $\Phi(0, 0) = 0$, which also lies in
+$\cC(p^2)$ because $\gcd(p^2, p M) = p \le p^2$. Thus
+$|\cC(p^2)| \ge 44(p - 1) + 1$, and infinitude of primes yields unboundedness
+of $|\cC(x)|$ and $\limsup_{x \to \infty} |\cC(x)| / \sqrt{x} \ge 44$.
+\end{proof}
+
+\begin{proof}[Proof of Theorem~\ref{thm:eternal}\textup{(3)}]
+Let $k \in \cE$ (so $0 \le k \le 48$), $X \ge 55$,
+$y \ge \lfloor\sqrt{X}\rfloor$, and $P(y) \mid (a + k)$
+(\leandecl{piRmc_eq_primeCounting_add_shiftBias}{515}). For every
+$1 \le n \le X$, divisibility $P(\lfloor\sqrt{n}\rfloor) \mid P(y) \mid (a + k)$
+implies $\gcd(n + a, P(\lfloor\sqrt{n}\rfloor)) =
+\gcd(|n - k|, P(\lfloor\sqrt{n}\rfloor))$ (\leandecl{int_gcd_eq_of_dvd_add}{339}).
+When $n \ge 56$, one has $n - k \ge 8$, and
+$\gcd(n - k, P(\lfloor\sqrt{n}\rfloor)) = 1$ holds if and only if $n - k$ is
+prime (\leandecl{gcd_sub_eq_one_iff_prime}{475}):
+\begin{enumerate}[label=\textup{(\roman*)},leftmargin=2.4em]
+\item If $n - k \ge 8$ is composite, its least prime factor $p$ obeys
+  $p^2 \le n - k \le n$, so $p \le \lfloor\sqrt{n}\rfloor$ and
+  $p \mid \gcd(n - k, P(\lfloor\sqrt{n}\rfloor))$.
+\item Conversely, if $n - k$ is prime and shared a factor with
+  $P(\lfloor\sqrt{n}\rfloor)$, then $n - k \mid P(\lfloor\sqrt{n}\rfloor)$
+  would force $n - k \le \lfloor\sqrt{n}\rfloor$. At $n = 56$,
+  $\lfloor\sqrt{56}\rfloor = 7 < 8 \le n - k$; for $n \ge 57$, putting
+  $s = \lfloor\sqrt{n}\rfloor$ gives $s + 48 \le 55 < n$ when $s \le 7$ and
+  $n \ge s^2 \ge 8 s > s + 48$ when $s \ge 8$. Hence
+  $\gcd(n - k, P(\lfloor\sqrt{n}\rfloor)) = 1$.
+\end{enumerate}
+Partitioning $\{1, \dots, X\} = \{1, \dots, 55\} \sqcup \{56, \dots, X\}$ and
+shifting the upper block via $m = n - k \in \{56 - k, \dots, X - k\}$ gives
+$\pi_{\rmc}(X, a) = \pi(X - k) + c_k$. Direct inspection gives $c_0 = 0$
+(\leandecl{shiftBias_zero}{579}) and the uniform bound $|c_k| \le 55$
+(\leandecl{shiftBias_abs_le}{564}); evaluating $c_k$ across the $44$ offsets
+in $\cE$ shows $0 \le c_k \le 14$ (attaining $14$ at $k = 47$) and
+$\sum_{k \in \cE} c_k = 325$.
+\end{proof}
+
+\section{Mordell's Fourth-Moment Identity and Hyperbolic Point Counts}\label{sec:mordell}
+
+Throughout this section, let $q \ge 3$ be an odd prime and write
+$\F_q = \Z / q\Z$. Define the standard additive character
+$e_q(x) = \exp(2 \pi i \tilde{x} / q)$ (\leandecl{addCharQ}{892}), where
+$\tilde{x} \in \{0, \dots, q - 1\}$ represents $x \in \F_q$. It satisfies
+$e_q(x + y) = e_q(x) e_q(y)$, $e_q(-x) = \overline{e_q(x)}$, $|e_q(x)| = 1$,
+and orthogonality $\sum_{u \in \F_q} e_q(u x) = q \cdot \one_{x = 0}$
+(\leandecl{sum_addCharQ}{952}). For $a, b \in \F_q$, define the Kloosterman
+sum (\leandecl{kloostermanQ}{991})
+\[
+  K(a, b; q) = \sum_{x \in \F_q^\times} e_q\bigl(a x + b x^{-1}\bigr).
+\]
+
+\begin{proposition}[Mordell fourth-moment identity \cite{Mor32};
+  \leandecl{mordell_quartet_card}{1011},
+  \leandecl{mordell_kloosterman_fourth_moment}{1148}]\label{prop:mordell}
+For every odd prime $q \ge 3$,
+\begin{equation}\label{eq:mordell}
+  \sum_{u \in \F_q} \sum_{v \in \F_q} |K(u, v; q)|^4
+  = 3 q^2 (q - 1)(q - 2).
+\end{equation}
+Consequently, for all $a, b \in \F_q^\times$,
+\begin{equation}\label{eq:mordell-pt}
+  |K(a, b; q)| \le 3^{1/4} q^{3/4}.
+\end{equation}
+\end{proposition}
+
+\begin{proof}
+Expanding $|K(u, v; q)|^4 = K(u, v; q)^2 \overline{K(u, v; q)}^2$ over
+$(x_1, x_2, x_3, x_4) \in (\F_q^\times)^4$ and summing over $u, v \in \F_q$
+by orthogonality yields
+\[
+  \sum_{u, v \in \F_q} |K(u, v; q)|^4
+  = q^2 \cdot \#\bigl\{(x_1, x_2, x_3, x_4) \in (\F_q^\times)^4 :
+      x_1 + x_2 = x_3 + x_4,\
+      x_1^{-1} + x_2^{-1} = x_3^{-1} + x_4^{-1}\bigr\}.
+\]
+Fix $(x_1, x_2) \in (\F_q^\times)^2$ and set $S = x_1 + x_2$.
+\begin{enumerate}[label=\textup{(\roman*)},leftmargin=2.4em]
+\item If $S = 0$, then $x_2 = -x_1$, and $(x_3, x_4) \in (\F_q^\times)^2$
+  solves both equations if and only if $x_4 = -x_3$. Each of the $q - 1$
+  pairs $(x_1, -x_1)$ therefore has $q - 1$ solutions $(x_3, x_4)$,
+  contributing $(q - 1)^2$ quadruples.
+\item If $S \ne 0$, rewriting the reciprocal relation as
+  $S (x_1 x_2)^{-1} = S (x_3 x_4)^{-1}$ and canceling $S$ gives
+  $x_1 x_2 = x_3 x_4$. Substituting $x_4 = x_1 + x_2 - x_3$ produces the
+  quadratic $(x_3 - x_1)(x_3 - x_2) = 0$ over the field $\F_q$, so
+  $(x_3, x_4) \in \{(x_1, x_2), (x_2, x_1)\}$. Among the
+  $(q - 1)^2 - (q - 1) = (q - 1)(q - 2)$ pairs $(x_1, x_2)$ with $S \ne 0$,
+  all $q - 1$ diagonal pairs $(x_1, x_1)$ satisfy $S = 2 x_1 \ne 0$ (since
+  $q$ is odd) and have fiber size $1$, while the remaining $(q - 1)(q - 3)$
+  off-diagonal pairs have fiber size $2$.
+\end{enumerate}
+Adding the contributions gives
+$(q - 1)^2 + (q - 1) + 2(q - 1)(q - 3) = 3(q - 1)(q - 2)$, proving
+\eqref{eq:mordell}. For \eqref{eq:mordell-pt}, let $a, b \in \F_q^\times$.
+For each $c \in \F_q^\times$, reindexing $x \mapsto c x$ on $\F_q^\times$
+shows $K(a c, b c^{-1}; q) = K(a, b; q)$ (\leandecl{kloostermanQ_dilate}{994}),
+and the orbit map $c \mapsto (a c, b c^{-1})$ is injective since $a \ne 0$.
+Thus
+\[
+  (q - 1) |K(a, b; q)|^4
+  = \sum_{c \in \F_q^\times} |K(a c, b c^{-1}; q)|^4
+  \le 3 q^2 (q - 1)(q - 2)
+  \le 3 q^3 (q - 1).
+\]
+Dividing by $q - 1 > 0$ and extracting fourth roots yields
+$|K(a, b; q)| \le 3^{1/4} q^{3/4}$.
+\end{proof}
+
+\begin{lemma}[Discrete Dirichlet-kernel $L^1$ estimate;
+  \leandecl{two_mul_le_sin_pi_mul}{1270},
+  \leandecl{sum_norm_interval_addCharQ_le}{1280}]\label{lem:dirichlet}
+For every integer $q \ge 3$ and all $a, b \in \N$,
+\[
+  \sum_{h \in \F_q \setminus \{0\}}
+    \left|\sum_{n \in [a, b] \cap \Z} e_q(h n)\right|
+  \le q (\log q + 1).
+\]
+\end{lemma}
+
+\begin{proof}
+If $a > b$ the sum vanishes. Assume $a \le b$, put $m = b - a + 1$, and let
+$h \in \F_q \setminus \{0\}$ have representative $1 \le \tilde{h} \le q - 1$.
+Summing the finite geometric series gives
+$\bigl|\sum_{n = a}^b e_q(h n)\bigr| = |e_q(h)^m - 1| / |e_q(h) - 1|
+\le 2 / (2 \sin(\pi \tilde{h} / q)) = 1 / \sin(\pi \tilde{h} / q)$. Setting
+$r = \min(\tilde{h}, q - \tilde{h}) \in \{1, \dots, \lfloor q / 2 \rfloor\}$,
+symmetry $\sin(\pi - \theta) = \sin \theta$ and Jordan's inequality
+$\sin(\pi t) \ge 2 t$ for $0 \le t \le 1 / 2$ yield
+$\sin(\pi \tilde{h} / q) \ge 2 r / q$, so each summand is at most
+$q / (2 r)$. Grouping the at most two indices $\tilde{h}$ and $q - \tilde{h}$
+with a given $r$ bounds the total by
+\[
+  q \sum_{r = 1}^{\lfloor q / 2 \rfloor} \frac{1}{r}
+  \le q\bigl(1 + \log\lfloor q / 2 \rfloor\bigr)
+  \le q(\log q + 1). \qedhere
+\]
+\end{proof}
+
+\begin{proposition}[Incomplete hyperbolic count;
+  \leandecl{hyperbolic_interval_count_approx}{1439}]\label{prop:hyp}
+Let $q \ge 3$ be prime, let $I_1 = [a_1, b_1] \cap \Z$ and
+$I_2 = [a_2, b_2] \cap \Z$ be subintervals of $\{1, \dots, q - 1\}$, and let
+$c \in \F_q^\times$. Then
+\[
+  \left|\#\bigl\{(x, y) \in I_1 \times I_2 : x y \equiv c \pmod q\bigr\}
+    - \frac{|I_1| \cdot |I_2|}{q}\right|
+  \le 2 q^{3/4} (\log q + 1)^2.
+\]
+\end{proposition}
+
+\begin{proof}
+Because $I_1 \subseteq \{1, \dots, q - 1\}$, every $x \in I_1$ defines a unit
+in $\F_q^\times$, and $x y \equiv c \pmod q$ is equivalent to
+$y - c x^{-1} = 0$ in $\F_q$. Define the finite Fourier sums
+$\widehat{A}(k) = \sum_{n \in I_1} e_q(-k n)$ and
+$\widehat{B}(h) = \sum_{m \in I_2} e_q(h m)$. Combining Fourier inversion
+$\one_{I_1}(z) = q^{-1} \sum_{k \in \F_q} \widehat{A}(k) e_q(k z)$ over
+$z \in \F_q^\times$ with additive orthogonality in $h \in \F_q$, the solution
+count $N$ satisfies
+\[
+  N - \frac{|I_1| \cdot |I_2|}{q}
+  = -\frac{|I_1|}{q^2} \sum_{h \ne 0} \widehat{B}(h)
+    + \frac{1}{q^2} \sum_{h \ne 0} \sum_{k \ne 0}
+        \widehat{B}(h)\widehat{A}(k) K(k, -h c; q),
+\]
+where the $h = 0$ term equals $|I_1||I_2|/q$ and the $(h \ne 0, k = 0)$ slice
+uses $\widehat{A}(0) = |I_1|$ and
+$K(0, -h c; q) = \sum_{z \in \F_q^\times} e_q(-h c z) = -1$ for $-h c \ne 0$.
+Since $|I_1| \le q$, $\log q \ge \log 3 > 1$, and $q^{3/4} \ge 1$,
+Lemma~\ref{lem:dirichlet} bounds the first term by
+$\log q + 1 \le \tfrac{1}{2} q^{3/4}(\log q + 1)^2$. Since $-h c \ne 0$ for
+every $h \ne 0$, Proposition~\ref{prop:mordell} and
+Lemma~\ref{lem:dirichlet} bound the double sum by
+\[
+  \frac{3^{1/4} q^{3/4}}{q^2}
+    \left(\sum_{h \ne 0} |\widehat{B}(h)|\right)
+    \left(\sum_{k \ne 0} |\widehat{A}(k)|\right)
+  \le 3^{1/4} q^{3/4}(\log q + 1)^2
+  \le \frac{3}{2} q^{3/4}(\log q + 1)^2,
+\]
+using $3 < 81 / 16 = (3 / 2)^4$. Summing the two estimates yields
+$2 q^{3/4}(\log q + 1)^2$.
+\end{proof}
+
+\section{The Odd-Squarefree Hyperbolic Sieve and CRT Rigidity}\label{sec:sieve}
+
+\subsection{Odd-squarefree points in short hyperbolic windows}\label{subsec:witness}
+
+\begin{lemma}[Zero-wrap odd-multiple hyperbolic count;
+  \leandecl{odd_multiple_hyperbolic_count}{1785}]\label{lem:oddmult}
+Let $q \ge 3$ be prime, let $A \ge 1$ and $K \in \N$ satisfy $A + K < q$, let
+$s \ge 1$ be odd, let $I_2 = [a_2, b_2] \cap \Z \subseteq \{1, \dots, q - 1\}$,
+and let $r \in \F_q^\times$. The count $N_s$ of pairs
+$(u, v) \in ((A, A + K] \cap \Z) \times I_2$ such that $u$ is odd,
+$s \mid u$, and $2 u v \equiv r \pmod q$ satisfies
+\[
+  \left|N_s - \frac{K |I_2|}{2 s q}\right|
+  \le \frac{|I_2|}{q} + 2 q^{3/4}(\log q + 1)^2.
+\]
+\end{lemma}
+
+\begin{proof}
+Every odd multiple of the odd integer $s$ has the unique form $u = s(2 t + 1)$
+with $t \in \N$, and $T = \{t \in \N : A < s(2 t + 1) \le A + K\}$ is a
+possibly empty integer interval $[t_1, t_2] \cap \Z$ satisfying
+$\bigl||T| - K / (2 s)\bigr| \le 1$. If $T = \varnothing$ or $s \ge q$, then
+$N_s = 0$ and $K / (2 s) \le 1$, so the inequality holds trivially. Assume
+$T \ne \varnothing$ and $1 \le s < q$; then
+$2 t_2 + 1 \le s(2 t_2 + 1) \le A + K < q$. Set $h = (q + 1)/2$, so that
+$2 h = q + 1 \equiv 1 \pmod q$ and $2(t + h) \equiv 2 t + 1 \pmod q$. As $t$
+ranges over $T$, the shifted variable $x = t + h$ traverses the interval
+$[t_1 + h, t_2 + h] \cap \Z$, which lies strictly inside $\{1, \dots, q - 1\}$
+since $t_1 + h \ge h \ge 2$ and $2(t_2 + h) = (2 t_2 + 1) + q < 2 q$. Under
+this bijection, $2 s(2 t + 1) v \equiv r \pmod q$ becomes
+$x v \equiv c \pmod q$ with $c = r(4 s)^{-1} \in \F_q^\times$ (as $q$ is odd
+and $1 \le s < q$). Applying Proposition~\ref{prop:hyp} together with
+$\bigl||T| - K / (2 s)\bigr| \cdot |I_2| / q \le |I_2| / q$ gives the result.
+\end{proof}
+
+\begin{lemma}[Reciprocal-square sieve estimates;
+  \leandecl{sum_odd_prime_inv_sq_le}{1679},
+  \leandecl{sum_inv_sq_tail_le}{1755}]\label{lem:invsq}
+For all $D, B \in \N$, with $D \ge 1$ in the second estimate,
+\[
+  \sum_{\substack{3 \le \ell \le D \\ \ell \text{ prime}}}
+    \frac{1}{\ell^2} \le \frac{1}{4}
+  \qquad\text{and}\qquad
+  \sum_{d = D + 1}^{B} \frac{1}{d^2} \le \frac{1}{D}.
+\]
+\end{lemma}
+
+\begin{proof}
+Every prime $\ell \ge 3$ is of the form $2 m + 1$ with $m \ge 1$. Isolating
+$m = 1, 2$ and telescoping
+$(2 m + 1)^{-2} < (4 m(m + 1))^{-1} = \tfrac{1}{4}(m^{-1} - (m + 1)^{-1})$
+over $m \ge 3$ bounds the prime sum by
+$\tfrac{1}{9} + \tfrac{1}{25} + \tfrac{1}{4} \cdot \tfrac{1}{3}
+= \tfrac{211}{900} < \tfrac{1}{4}$. For the tail sum,
+$d^{-2} < (d - 1)^{-1} - d^{-1}$ for $d \ge 2$ telescopes to at most $D^{-1}$.
+\end{proof}
+
+\begin{theorem}[Odd-squarefree hyperbolic witness theorem]\label{thm:witness}
+There exists an integer $Q_0 \ge 7$
+\textup{(\leandecl{exists_odd_squarefree_hyperbolic_witness}{2135})} such that
+for every prime $q \ge Q_0$ and every $r \in \F_q^\times$, there exist
+$m, u \in \N$ satisfying:
+\begin{enumerate}[label=\textup{(\arabic*)},leftmargin=2.2em]
+\item $1 \le u < q$, $u$ is odd and squarefree, and $2 u \mid m$;
+\item $m \equiv r \pmod q$;
+\item $q^2 < m$ and $m + 48 < q^2 + 3 q^{31/16}$;
+\item $m + 48 < 2 q u$.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+Because $q^{1/16} \to \infty$ and $q^{-1/16}(\log q + 1)^2 \to 0$ as
+$q \to \infty$, we may choose $Q_0 \ge 7$ so that every $q \ge Q_0$ obeys
+$q^{1/16} \ge 100$ and $q^{-1/16}(\log q + 1)^2 < 10^{-3}$. Fix a prime
+$q \ge Q_0$ and $r \in \F_q^\times$, and define
+\[
+  K = \lfloor q^{15/16} \rfloor,
+  \qquad
+  D = \lfloor 10 q^{1/16} \rfloor.
+\]
+Then $100 K \le q$, $K \ge \tfrac{99}{100} q^{15/16} \ge 1000$, and
+$D \ge 9.5 q^{1/16} > 900$. Consider the discrete windows
+\[
+  I_1 = (q - 2 K,\, q - K] \cap \Z,
+  \qquad
+  I_2 = \bigl[\tfrac{q + 1}{2} + \lfloor 3 K / 2 \rfloor + 1,\,
+    \tfrac{q + 1}{2} + 2 K\bigr] \cap \Z,
+\]
+both contained in $\{1, \dots, q - 1\}$, with
+$K / 2 \le |I_2| \le K / 2 + 1$. Let $\cA$ denote the set of pairs
+$(u, v) \in I_1 \times I_2$ with $u$ odd and $2 u v \equiv r \pmod q$, let
+$\cG \subseteq \cA$ be the subset with $u$ squarefree, and for $d \ge 3$ let
+$\cB_d \subseteq \cA$ be the subset with $d^2 \mid u$. Any
+$(u, v) \in \cA \setminus \cG$ admits a prime $\ell$ with $\ell^2 \mid u$;
+since $u$ is odd and $u < q$, necessarily
+$3 \le \ell \le \lfloor\sqrt{q}\rfloor$, whence
+\[
+  |\cG| \ge |\cA|
+    - \sum_{\substack{3 \le \ell \le D \\ \ell \text{ prime}}} |\cB_\ell|
+    - \sum_{d = D + 1}^{\lfloor\sqrt{q}\rfloor} |\cB_d|.
+\]
+Write $M_0 = K |I_2| / (2 q)$ and $E_K = 2 q^{3/4}(\log q + 1)^2$. Since
+$K \ge \tfrac{99}{100} q^{15/16}$ and $|I_2| \ge K / 2$, we have
+$M_0 \ge \tfrac{1}{4}(\tfrac{99}{100})^2 q^{7/8} \ge 0.24 q^{7/8}$.
+\begin{enumerate}[label=\textup{(\roman*)},leftmargin=2.4em]
+\item \emph{Unsieved count.} Lemma~\ref{lem:oddmult} with $s = 1$ and
+  $|I_2| \le q$ gives $|\cA| \ge M_0 - 1 - E_K$.
+\item \emph{Small odd prime squares.} Applying Lemma~\ref{lem:oddmult} with
+  $s = \ell^2$ for each prime $3 \le \ell \le D$ and the first bound of
+  Lemma~\ref{lem:invsq} yields
+  \[
+    \sum_{\substack{3 \le \ell \le D \\ \ell \text{ prime}}} |\cB_\ell|
+    \le \frac{1}{4} M_0 + D(1 + E_K),
+  \]
+  where $D E_K \le 20 q^{13/16}(\log q + 1)^2
+  = 20 q^{7/8} \cdot q^{-1/16}(\log q + 1)^2 \le 0.02 q^{7/8}$.
+\item \emph{Large squares.} For each $u \in I_1$, invertibility of $2 u$
+  modulo $q$ forces at most one $v \in I_2 \subseteq \{1, \dots, q - 1\}$ to
+  solve $2 u v \equiv r \pmod q$, so
+  $|\cB_d| \le \#\{u \in I_1 : d^2 \mid u\} \le K / d^2 + 1$. By the second
+  bound of Lemma~\ref{lem:invsq} and $D \ge 9.5 q^{1/16}$ (with
+  $1 / 9.5 < 0.11$),
+  \[
+    \sum_{d = D + 1}^{\lfloor\sqrt{q}\rfloor} |\cB_d|
+    \le \frac{K}{D} + q^{1/2}
+    \le 0.11 q^{7/8} + q^{1/2}.
+  \]
+\end{enumerate}
+Since $D + E_K + q^{1/2} + 1 \le 0.02 q^{7/8}$ for $q^{1/16} \ge 100$ and
+$q^{-1/16}(\log q + 1)^2 < 10^{-3}$, combining the three bounds gives
+\[
+  |\cG| \ge \frac{3}{4} M_0 - (0.11 + 0.02 + 0.02) q^{7/8}
+  \ge (0.18 - 0.15) q^{7/8} = 0.03 q^{7/8} > 0.
+\]
+Hence $\cG$ is nonempty. Choose $(u, v) \in \cG$ and set $m = 2 u v$; then
+(1) and (2) are immediate. Moreover, $q - 2 K + 1 \le u \le q - K$ and
+$q + 3 K + 1 \le 2 v \le q + 1 + 4 K$, while $100 K \le q$, $K \ge 1000$, and
+$4 K^2 > q + 48$ (as $K \ge \tfrac{99}{100} q^{15/16}$ and
+$q^{1/16} \ge 100$). Consequently (\leandecl{hyperbolic_witness_range_bounds}{2081}),
+\begin{align*}
+  m &\ge (q - 2 K + 1)(q + 3 K + 1)
+    = q^2 + K q + 2 q - 6 K^2 + K + 1 > q^2, \\
+  m + 48 &\le (q - K)(q + 1 + 4 K) + 48
+    = q^2 + 3 K q + q - 4 K^2 - K + 48 \\
+    &< q^2 + 3 K q \le q^2 + 3 q^{31/16}, \\
+  2 q u - (m + 48) &\ge 2 q(q - 2 K) - (q - K)(q + 1 + 4 K) - 48 \\
+    &= q^2 - 7 K q - q + 4 K^2 + K - 48 > 0,
+\end{align*}
+verifying (3) and (4).
+\end{proof}
+
+\subsection{Inductive CRT rigidity and uniform power-saving collapse}\label{subsec:rigidity}
+
+\begin{proof}[Proof of Theorem~\ref{thm:crt}\textup{(3)}]
+Let $Q_0 \ge 7$ be the threshold from Theorem~\ref{thm:witness}, and choose
+$X_0 \ge \max(P(Q_0), 100)$ so that $x^{1/32} \ge Q_0 + 10$ for every
+$x \ge X_0$ (\leandecl{quantitative_crt_rigidity}{2553}). Fix $x \ge X_0$ and
+$a \in \cC(x)$, and set $Y = \lfloor\sqrt{x} - 2 x^{15/32}\rfloor$. Writing
+$\sqrt{x} = x^{15/32} \cdot x^{1/32}$ gives $Y \ge Q_0$. By
+Theorem~\ref{thm:eternal}(2), there exists a unique $k \in \cE$ with
+$P(Q_0) \mid (a + k)$. We show by induction on $y \in \{Q_0, \dots, Y\}$ that
+$P(y) \mid (a + k)$.
+
+The base $y = Q_0$ holds by choice of $k$. Suppose $P(y) \mid (a + k)$ for
+some $Q_0 \le y < Y$, and set $q = y + 1 \le Y$. If $q$ is composite,
+$P(q) = P(y)$ and the step is trivial. Assume $q$ is prime, so
+$P(q) = q P(y)$ with $\gcd(q, P(y)) = 1$, and suppose for contradiction that
+$q \nmid (a + k)$. Then $r = -(a + k) \bmod q$ belongs to $\F_q^\times$.
+Applying Theorem~\ref{thm:witness} to $(q, r)$ produces $m, u \in \N$ with
+$1 \le u < q$ odd and squarefree, $2 u \mid m$, $m \equiv r \pmod q$,
+$q^2 < m$, $m + 48 < q^2 + 3 q^{31/16}$, and $m + 48 < 2 q u$. Set
+$n = m + k$. Since $0 \le k \le 48$, $q \le \sqrt{x} - 2 x^{15/32}$, and
+$x^{1/32} \ge 10 > 4$,
+\[
+  q^2 < n \le m + 48 < q^2 + 3 q^{31/16}
+  \le \bigl(\sqrt{x} - 2 x^{15/32}\bigr)^2 + 3 x^{31/32}
+  = x - x^{31/32} + 4 x^{15/16} < x,
+\]
+so $1 \le n \le x$ and $\lfloor\sqrt{n}\rfloor \ge q$. Since $2 u$ is
+squarefree and all its prime factors are at most $\max(2, u) \le q - 1 = y$,
+we have $2 u \mid P(y)$ (\leandecl{dvd_primorial_of_squarefree}{844}), and
+therefore $2 u$ divides both $P(\lfloor\sqrt{n}\rfloor)$ and
+$m + (a + k) = n + a$. Furthermore,
+$n + a = m + (a + k) \equiv r - r = 0 \pmod q$,
+$q \mid P(\lfloor\sqrt{n}\rfloor)$, and $\gcd(q, 2 u) = 1$. Hence
+$2 q u \mid \gcd(n + a, P(\lfloor\sqrt{n}\rfloor))$ and
+\[
+  \gcd\bigl(n + a, P(\lfloor\sqrt{n}\rfloor)\bigr)
+  \ge 2 q u > m + 48 \ge n,
+\]
+contradicting $a \in \cC(x)$ (\leandecl{elim_residue_by_witness}{811}). Thus
+$q \mid (a + k)$ and $P(q) \mid (a + k)$, completing the induction to
+$P(Y) \mid (a + k)$; uniqueness follows from $P(Q_0) \mid P(Y)$. When no
+prime lies in $(\sqrt{x} - 2 x^{15/32}, \sqrt{x}]$, one has
+$P(\lfloor\sqrt{x}\rfloor) = P(Y)$, so $\cC(x) = \iota(\cE)$ and
+$|\cC(x)| = 44$ (\leandecl{card_constrainedResidues_eq_44_of_collapse}{855}).
+\end{proof}
+
+\begin{proof}[Proof of Theorem~\ref{thm:collapse}\textup{(1)}]
+Let $X_1$ be the threshold of Theorem~\ref{thm:crt}(3), and choose
+$X_0 \ge X_1$ so that $x^{15/32} \ge 200$ and $x^{1/32} \ge 20$ for all
+$x \ge X_0$ (\leandecl{uniform_power_saving_collapse}{2727}). Given
+$x \ge X_0$ and $a \in \cC(x)$, put
+$Y = \lfloor\sqrt{x} - 2 x^{15/32}\rfloor$ and $X = Y^2$, and let $k \in \cE$
+satisfy $P(Y) \mid (a + k)$. Then $55 \le X \le x$,
+$\lfloor\sqrt{X}\rfloor = Y$, and
+$Y > \sqrt{x} - 2 x^{15/32} - 1 \ge \sqrt{x} - \tfrac{9}{4} x^{15/32} > 0$,
+whence
+\[
+  x - X \le x - \bigl(\sqrt{x} - \tfrac{9}{4} x^{15/32}\bigr)^2
+  = \tfrac{9}{2} x^{31/32} - \tfrac{81}{16} x^{15/16}
+  \le \tfrac{9}{2} x^{31/32}.
+\]
+Theorem~\ref{thm:eternal}(3) yields $\pi_{\rmc}(X, a) = \pi(X - k) + c_k$
+with $0 \le k \le 48$ and $|c_k| \le 55$. Since
+$0 \le \pi_{\rmc}(x, a) - \pi_{\rmc}(X, a) \le x - X$
+(\leandecl{piRmc_sub_le}{2672}) and
+$0 \le \pi(x) - \pi(X - k) \le x - X + k$
+(\leandecl{primeCounting_sub_le}{2710}), we obtain
+\[
+  \bigl|\pi_{\rmc}(x, a) - \pi(x)\bigr|
+  \le (x - X) + k + |c_k|
+  \le \tfrac{9}{2} x^{31/32} + 103
+  \le 5 x^{31/32},
+\]
+as $x^{31/32} = x^{15/32} \cdot x^{15/32} \cdot x^{1/32} \ge 4000$.
+Averaging over the nonempty set $\cC(x)$ gives
+$\bigl|\E[\pi_{\rmc}(x)] - \pi(x)\bigr| \le 5 x^{31/32}$ as well.
+\end{proof}
+
+\section{Rectangular-Contour Proof of the Prime Number Theorem}\label{sec:pnt}
+
+To make Theorems~\ref{thm:main} and \ref{thm:collapse}(2) completely
+self-contained over Mathlib, we formalize the Newman--Zagier Tauberian proof
+of the Prime Number Theorem \cite{New80,Zag97}, replacing the classical
+truncated circle by an axis-aligned rectangle $[-d, A] \times [-R, R]$ with
+width $A = R^{2/3}$.
+
+\begin{proposition}[Rectangular Newman Tauberian theorem;
+  \leandecl{rect_newman_cauchy}{3030},
+  \leandecl{newman_tauberian}{3323}]\label{prop:newman}
+Let $f : \R \to \R$ be measurable with $|f(u)| \le M$ for all $u \ge 0$, where
+$M > 0$. Suppose there exist an open set
+$U \supseteq \{z \in \C : \Realpart(z) \ge 0\}$ and a holomorphic function
+$g : U \to \C$ satisfying $g(z) = \int_0^\infty f(u) e^{-z u}\, du$ whenever
+$\Realpart(z) > 0$. Then $\lim_{T \to \infty} \int_0^T f(u)\, du = g(0)$.
+\end{proposition}
+
+\begin{proof}
+For each $T \ge 0$, the truncated Laplace transform
+$g_T(z) = \int_0^T f(u) e^{-z u}\, du$ is entire
+(\leandecl{finite_laplace_differentiable}{3247}) with
+$g_T(0) = \int_0^T f(u)\, du$, and obeys the exponential-weight bounds
+$|(g(z) - g_T(z)) e^{z T}| \le M / \Realpart(z)$ for $\Realpart(z) > 0$ and
+$|g_T(z) e^{z T}| \le M / (-\Realpart(z))$ for $\Realpart(z) < 0$. Define the
+Newman kernel $K_R(z) = z^{-1} + z / R^2$ for $R \ge 8$. Along the horizontal
+lines $z = \sigma \pm i R$ with $|\sigma| \le R$, the cancellation identity
+\[
+  \frac{1}{\sigma \pm i R} + \frac{\sigma \pm i R}{R^2}
+  = \frac{\sigma\bigl((2 R^2 + \sigma^2) \pm i \sigma R\bigr)}
+         {R^2(\sigma^2 + R^2)}
+\]
+gives $|K_R(\sigma \pm i R)| \le 4 |\sigma| / R^2$, whose numerator
+$|\sigma|$ cancels $|\Realpart(z)|^{-1}$.
+
+Fix $\varepsilon > 0$, select $R \ge 8$ with
+$12 M R^{-1/3} < \varepsilon / 2$
+(\leandecl{newman_contour_rpow_bound}{3294}), and put
+$A = R^{2/3} \in [1, R]$. By compactness of $i[-R, R] \subseteq U$, choose
+$d \in (0, A]$ such that $[-d, A] \times [-R, R] \subseteq U$ and, letting
+$B_g > 0$ bound $|g|$ on $[-d, 0] \times [-R, R]$, such that
+$8 B_g d^2 / R^2 < \varepsilon / 4$. Writing
+$F(z) = (g(z) - g_T(z)) e^{z T}$, splitting
+$F(z) K_R(z) = ((F(z) - F(0))/z + F(z) z / R^2) + F(0) z^{-1}$, and applying
+Cauchy's theorem on $[-d, A] \times [-R, R]$ to the holomorphic summand
+together with explicit slit-plane logarithmic primitives of $z^{-1}$ gives
+\[
+  2 \pi i \bigl(g(0) - g_T(0)\bigr)
+  = \int_{\partial([-d, A] \times [-R, R])}
+      \bigl(g(z) - g_T(z)\bigr) e^{z T} K_R(z)\, dz.
+\]
+Subtracting the vanishing boundary integral of the holomorphic integrand
+$g_T(z) e^{z T} K_R(z)$ around $[-A, -d] \times [-R, R]$ moves the left
+vertical segment for $g_T$ from $\sigma = -d$ to $\sigma = -A$. Bounding each
+part of the resulting contour:
+\begin{enumerate}[label=\textup{(\roman*)},leftmargin=2.4em]
+\item The four horizontal segments $\sigma \in (0, A]$ (for $g - g_T$) and
+  $\sigma \in [-A, 0)$ (for $g_T$) at height $\pm R$ have modulus at most
+  $4 M A / R^2$ each, totaling $16 M A / R^2 = 16 M R^{-4/3}$.
+\item The two vertical segments $\sigma = A$ (for $g - g_T$) and
+  $\sigma = -A$ (for $g_T$) over $[-R, R]$ are bounded by
+  $2 R (M / A)(A^{-1} + (A + R)/R^2)$ each, totaling
+  $4 M(R^{-1/3} + R^{-2/3} + R^{-1})$. With $s = R^{1/3} \ge 2$, adding
+  $16 M R^{-4/3}$ gives
+  $M s^{-1}(4 + 4 / s + 4 / s^2 + 16 / s^3) \le 12 M s^{-1} < \varepsilon / 2$.
+\item The two horizontal segments $\sigma \in [-d, 0]$ at height $\pm R$ for
+  $g$ satisfy $|e^{z T}| \le 1$ and $|K_R(\sigma \pm i R)| \le 4 d / R^2$, so
+  their sum is at most $8 B_g d^2 / R^2 < \varepsilon / 4$.
+\item The left edge $\sigma = -d$ over $[-R, R]$ for $g$ has modulus at most
+  $2 R B_g (d^{-1} + (d + R)/R^2) e^{-d T} < \varepsilon / 4$ for all
+  sufficiently large $T$.
+\end{enumerate}
+Hence $|g(0) - g_T(0)| \le 2 \pi |g(0) - g_T(0)| < \varepsilon$ for all large
+$T$.
+\end{proof}
+
+\begin{corollary}[Prime Number Theorem;
+  \leandecl{analytic_prime_number_theorem}{3999}]\label{cor:pnt}
+For Chebyshev's prime-power functions $\psi(x) = \sum_{n \le x} \Lambda(n)$
+and $\vartheta(x) = \sum_{p \le x} \log p$,
+\[
+  \lim_{x \to \infty} \frac{\psi(x)}{x} = 1,
+  \qquad
+  \lim_{x \to \infty} \frac{\vartheta(x)}{x} = 1,
+  \qquad
+  \lim_{x \to \infty} \frac{\pi(x)}{x / \log x} = 1.
+\]
+\end{corollary}
+
+\begin{proof}
+Because $\zeta(s)$ has a simple pole of residue $1$ at $s = 1$, the function
+$H(z) = z \zeta(z + 1)$ (extended by $H(0) = 1$) is entire, and Hadamard--de
+la Vall\'ee Poussin nonvanishing $\zeta(s) \ne 0$ for $\Realpart(s) \ge 1$
+implies $H(z) \ne 0$ whenever $\Realpart(z) \ge 0$. Thus
+$g(z) = -(z + 1)^{-1} - H'(z)/((z + 1)H(z))$ is holomorphic on the open
+neighborhood $U = \{z \in \C : z + 1 \ne 0,\ H(z) \ne 0\}$ of
+$\{\Realpart(z) \ge 0\}$ (\leandecl{exists_analytic_laplace_psi}{2825}). For
+$\Realpart(z) > 0$, Abel summation of
+$-\zeta'(s)/\zeta(s) = \sum_{n \ge 1} \Lambda(n) n^{-s}$ at $s = z + 1$ and
+the change of variables $t = e^u$ yield
+\[
+  g(z) = -\frac{\zeta'(z + 1)}{(z + 1)\zeta(z + 1)} - \frac{1}{z}
+  = \int_0^\infty \bigl(\psi(e^u) e^{-u} - 1\bigr) e^{-z u}\, du.
+\]
+Chebyshev's bound $0 \le \psi(x) \le (\log 4 + 4)x$ gives
+$|\psi(e^u) e^{-u} - 1| \le \log 4 + 5$ for $u \ge 0$, so
+Proposition~\ref{prop:newman} proves convergence of
+$\int_0^T (\psi(e^u) e^{-u} - 1)\, du$ as $T \to \infty$. Applying the Cauchy
+criterion on $[T, T + \delta]$ and $[T - \delta, T]$ alongside monotonicity
+of $\psi$ forces $\psi(e^T) e^{-T} \to 1$, hence $\psi(x)/x \to 1$.
+Chebyshev's estimate $0 \le \psi(x) - \vartheta(x) = O(\sqrt{x})$ then gives
+$\vartheta(x)/x \to 1$, and partial summation
+$\pi(\lfloor x \rfloor) = \vartheta(x)/\log x + O(x/(\log x)^2)$ yields
+$\pi(x)/(x / \log x) \to 1$.
+\end{proof}
+
+\begin{proof}[Proof of Theorem~\ref{thm:main} and
+  Theorem~\ref{thm:collapse}\textup{(2)}]
+For every $x \ge \max(X_0, 3)$ and every $a \in \cC(x)$,
+Theorem~\ref{thm:collapse}(1) yields
+\[
+  \left|\frac{\pi_{\rmc}(x, a) - \pi(x)}{x / \log x}\right|
+  \le \frac{5 \log x}{x^{1/32}}
+  \qquad\text{and}\qquad
+  \left|\frac{\E[\pi_{\rmc}(x)] - \pi(x)}{x / \log x}\right|
+  \le \frac{5 \log x}{x^{1/32}}.
+\]
+Since $(\log x) / x^{1/32} \to 0$ as $x \to \infty$, combining these bounds
+with $\pi(x)/(x / \log x) \to 1$ from Corollary~\ref{cor:pnt} establishes both
+Theorem~\ref{thm:main} and Theorem~\ref{thm:collapse}(2).
+\end{proof}
+
+\section{Unconstrained Asymptotic and Strict Mertens Separation}\label{sec:mertens}
+
+\begin{proof}[Proof of Theorem~\ref{thm:mertens}]
+Put $M = P(\lfloor\sqrt{x}\rfloor)$ and interchange the order of summation in
+$\E[\pi_{\rmu}(x)]$ (\leandecl{expectedPiRm_eq_mertens_sum}{4245}). For each
+$1 \le n \le x$, the divisor $d = P(\lfloor\sqrt{n}\rfloor)$ is squarefree
+and divides $M$. As $a$ traverses $\{0, \dots, M - 1\}$, the residue
+$(n + a) \bmod d$ visits each coprime class modulo $d$ precisely $M / d$
+times, contributing
+$(M / d)\varphi(d) / M = \varphi(d) / d = \prod_{p \le \sqrt{n}} (1 - 1 / p)$
+and proving the exact expectation identity.
+
+To deduce the asymptotic, we establish Mertens' third theorem
+$\lim_{x \to \infty} (\log x) \prod_{p \le x} (1 - 1 / p) = e^{-\gamma}$ in
+two steps, followed by Ces\`aro summation:
+
+\medskip
+\noindent\emph{Step 1: Exponential-integral formula for $\gamma$.}
+To prove \leandecl{euler_mascheroni_exp_integral}{4363}, integrate the finite
+geometric identity
+$(1 - (1 - u / n)^n)/u = n^{-1} \sum_{j = 0}^{n - 1} (1 - u / n)^j$ over
+$(0, n]$ to obtain $H_n = \sum_{k = 1}^n k^{-1}$. Subtracting
+$\log n = \int_1^n u^{-1}\, du$ and passing to the limit $n \to \infty$ by
+dominated convergence, using $1 - u \le (1 - u / n)^n \le 1$ on $(0, 1]$ and
+$0 \le (1 - u / n)^n \le e^{-u}$ on $(1, n]$, gives
+\[
+  \int_0^1 \frac{1 - e^{-u}}{u}\, du
+    - \int_1^\infty \frac{e^{-u}}{u}\, du
+  = \lim_{n \to \infty} (H_n - \log n) = \gamma.
+\]
+
+\medskip
+\noindent\emph{Step 2: Euler-product comparison at $s = 1 + L^{-1}$
+(\leandecl{mertens_third_theorem_aux}{4568}).}
+For $x \ge 3$, put $L = \log x$ and expand
+$\log\zeta(s) = \sum_p p^{-s} + \sum_p r_s(p)$ for $s > 1$, where the higher
+prime-power remainder $r_s(p) = -\log(1 - p^{-s}) - p^{-s}$ satisfies
+$0 \le r_s(p) \le p^{-2}$ because
+$(1 - u)\bigl(1 + (u + u^2) + \tfrac{1}{2}(u + u^2)^2\bigr)
+= 1 + \tfrac{1}{2} u^2(1 - u - u^2 - u^3) \ge 1$ for $0 < u \le 1 / 2$.
+Since $(s - 1)\zeta(s) \to 1$ as $s \to 1^+$, we have
+$\log\zeta(1 + L^{-1}) - \log L \to 0$, and dominated convergence over primes
+gives $\sum_{p \le x} r_1(p) - \sum_p r_{1 + L^{-1}}(p) \to 0$. Therefore
+\[
+  \sum_{p \le x} -\log\left(1 - \frac{1}{p}\right) - \log\log x
+  = \sum_{p \le x} \frac{1 - p^{-1/L}}{p}
+    - \sum_{p > x} p^{-(1 + 1/L)} + o(1).
+\]
+Applying the fundamental theorem of calculus to
+$H_1(u) = e^{-L u}(1 - e^{-u})/(L u)$ on $[(\log p)/L, 1]$ and to
+$H_2(u) = e^{-(L + 1)u}/(L u)$ on $[\max(1, (\log p)/L), \infty)$ and
+exchanging summation with integration rewrites the right-hand side as
+\[
+  \int_0^1 \frac{\vartheta(e^{L u})}{e^{L u}}\, k_1(L, u)\, du
+  - \int_1^\infty \frac{\vartheta(e^{L u})}{e^{L u}}\, k_2(L, u)\, du
+  + O(L^{-1}),
+\]
+where $k_1(L, u) \to (1 - e^{-u})/u$ and $k_2(L, u) \to e^{-u}/u$ as
+$L \to \infty$, with Chebyshev's inequality $\vartheta(t) \le (\log 4)t$
+furnishing the integrable majorants $2 \log 4$ on $(0, 1]$ and
+$3(\log 4) e^{-u}$ on $(1, \infty)$. Since $\vartheta(t)/t \to 1$ by
+Corollary~\ref{cor:pnt}, dominated convergence and Step~1 show that the
+difference converges to $\gamma$; negating and exponentiating yields
+$(\log x) \prod_{p \le x} (1 - 1 / p) \to e^{-\gamma}$.
+
+\medskip
+\noindent\emph{Step 3: Ces\`aro summation and strict separation
+(\leandecl{expectedPiRm_asymptotic_aux}{5513}).}
+Let $W(n) = \prod_{p \le \sqrt{n}} (1 - 1 / p) \in [0, 1]$. Step~2 and
+$\log\sqrt{n} = \tfrac{1}{2}\log n$ give $(\log n) W(n) \to 2 e^{-\gamma}$.
+Splitting $\sum_{n = 1}^x W(n)$ at $m = \lfloor x / (\log x)^2 \rfloor$
+bounds the initial segment by $m \le x / (\log x)^2 = o(x / \log x)$ and, for
+every fixed $\eta \in (0, 1)$ and large $x$, traps the tail sum between
+$(2 e^{-\gamma} - \eta)(x - m)/\log x$ and
+$(2 e^{-\gamma} + \eta) x / (\log x - 2 \log\log x)$, proving
+$\E[\pi_{\rmu}(x)]/(x / \log x) \to 2 e^{-\gamma}$. Finally, the bound
+$\gamma < H_6 - \log 6 = \tfrac{49}{20} - \log 6 < \tfrac{2}{3}$ together
+with $(e^{2/3})^3 = e^2 < 8$ gives $e^{2/3} < 2$, hence
+$2 e^{-\gamma} > 2 e^{-2/3} > 1$. Dividing Theorem~\ref{thm:main} by the
+unconstrained limit gives
+$\E[\pi_{\rmc}(x)] / \E[\pi_{\rmu}(x)] \to e^{\gamma} / 2 < 1$.
+\end{proof}
+
+\section{Formal Verification in Lean 4 and Further Directions}\label{sec:lean}
+
+The entire development is formalized in Lean 4 against Mathlib
+(\code{v4.35.0-rc2}) in the standalone module \code{Mathoverflow233199.lean}
+($5{,}958$ lines across $17$ selective Mathlib imports, comprising $8$ public
+definitions, $9$ exported theorems, and $69$ private helper declarations).
+The formalization compiles with warnings treated as errors, the full Mathlib
+standard linter set enabled, strict explicit binders, default elaboration
+heartbeat limits throughout, zero unproved assertions, zero reflection or
+kernel-reduction tactics, and zero custom axioms: every exported theorem
+depends strictly on the three foundational axioms \code{propext},
+\code{Classical.choice}, and \code{Quot.sound}, and passes independent kernel
+verification via \code{Challenge.lean} and \code{Solution.lean}.
+Tables~\ref{tab:defs} and \ref{tab:thms} record the exact declaration-to-paper
+correspondence.
+
+\begin{table}[ht]
+\centering
+\caption{Public definitions in \code{Mathoverflow233199.lean}.}
+\label{tab:defs}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Lean declaration & Line & Mathematical meaning \\
+\midrule
+\code{primorial} & \texttt{\#L59} & Primorial $P(y) = \prod_{p \le y} p$ \\
+\code{constrainedResidues} & \texttt{\#L64} & Constrained sample space $\cC(x)$ \\
+\code{piRmc} & \texttt{\#L70} & Trial-division count $\pi_{\rmc}(x, a)$ \\
+\code{expectedPiRmc} & \texttt{\#L75} & Conditional mean $\E[\pi_{\rmc}(x)]$ on $\cC(x)$ \\
+\code{expectedPiRm} & \texttt{\#L80} & Unconstrained mean $\E[\pi_{\rmu}(x)]$ mod $P(\lfloor\sqrt{x}\rfloor)$ \\
+\code{eternalShifts} & \texttt{\#L85} & Eternal shift set $\cE = [0, 24] \cup [30, 48]$ \\
+\code{IsEternalIntegerShift} & \texttt{\#L89} & Global shift condition $\gcd(n + a, P(\lfloor\sqrt{n}\rfloor)) \le n$ \\
+\code{shiftBias} & \texttt{\#L94} & Exact boundary bias constant $c_k \in \Z$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[ht]
+\centering
+\caption{Exported theorems in \code{Mathoverflow233199.lean}.}
+\label{tab:thms}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Lean theorem & Line & Paper result \\
+\midrule
+\code{eternal_integer_shifts_classification} & \texttt{\#L5759} & Thm.~\ref{thm:eternal}(1): $|\cE| = 44$ and shift list \\
+\code{constrainedResidues_base_collapse} & \texttt{\#L5767} & Thm.~\ref{thm:eternal}(2): base collapse mod $P(Q_0)$ \\
+\code{piRmc_eternal_shift_formula} & \texttt{\#L5774} & Thm.~\ref{thm:eternal}(3): exact shift identity \\
+\code{constrainedResidues_floor_and_prime_square_spikes} & \texttt{\#L5784} & Thm.~\ref{thm:crt}(1)--(2): floor $44$, $p^2$ spikes \\
+\code{constrainedResidues_asymptotic_crt_rigidity} & \texttt{\#L5801} & Thm.~\ref{thm:crt}(3): asymptotic CRT rigidity \\
+\code{piRmc_uniform_power_saving_collapse} & \texttt{\#L5829} & Thm.~\ref{thm:collapse}(1): $5 x^{31/32}$ collapse \\
+\code{mathoverflow_233199} & \texttt{\#L5839} & Thm.~\ref{thm:main}: $\E[\pi_{\rmc}(x)] \sim x / \log x$ \\
+\code{piRmc_uniform_trajectory_asymptotic} & \texttt{\#L5883} & Thm.~\ref{thm:collapse}(2): uniform trajectory law \\
+\code{unconstrained_asymptotic_and_strict_separation} & \texttt{\#L5929} & Thm.~\ref{thm:mertens}: $2 e^{-\gamma}$ law and ratio \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Two natural analytic questions follow from Theorem~\ref{thm:crt}. First,
+substituting Weil's bound $|K(a, b; q)| \le 2 q^{1/2}$ \cite{IK04} for
+Proposition~\ref{prop:mordell} widens the admissible hyperbolic scaling in
+Theorem~\ref{thm:witness} from $K = q^{15/16}$ to $K = q^{3/4 + \varepsilon}$,
+sharpening the rigidity threshold to
+$\sqrt{x} - C_\varepsilon x^{3/8 + \varepsilon}$ and the uniform trajectory
+discrepancy in Theorem~\ref{thm:collapse}(1) to
+$O_\varepsilon(x^{7/8 + \varepsilon})$. Second, Theorem~\ref{thm:crt}(1) and
+(3) imply that $\liminf_{x \to \infty} |\cC(x)| = 44$ holds if infinitely
+many primes are followed by a gap exceeding the minimal prime-elimination
+width above $q^2$; establishing $\liminf_{x \to \infty} |\cC(x)| = 44$
+unconditionally connects the fine lower oscillation of $|\cC(x)|$ to smooth
+squarefree points on modular hyperbolas in polylogarithmic intervals.
+
+\begin{thebibliography}{9}
+
+\bibitem{Cra36}
+H.~Cram\'er, \emph{On the order of magnitude of the difference between
+consecutive prime numbers}, Acta Arith. \textbf{2} (1936), no.~1, 23--46,
+doi:10.4064/aa-2-1-23-46.
+
+\bibitem{Gra95}
+A.~Granville, \emph{Harald Cram\'er and the distribution of prime numbers},
+Scand. Actuar. J. \textbf{1995} (1995), no.~1, 12--28,
+doi:10.1080/03461238.1995.10413946.
+
+\bibitem{Haw57}
+D.~Hawkins, \emph{The random sieve}, Math. Mag. \textbf{31} (1957), no.~1,
+1--3, doi:10.2307/3029322.
+
+\bibitem{IK04}
+H.~Iwaniec and E.~Kowalski, \emph{Analytic Number Theory}, Amer. Math. Soc.
+Colloq. Publ., vol.~53, American Mathematical Society, Providence, RI, 2004,
+doi:10.1090/coll/053.
+
+\bibitem{Mer74}
+F.~Mertens, \emph{Ein Beitrag zur analytischen Zahlentheorie}, J. Reine
+Angew. Math. \textbf{78} (1874), 46--62, doi:10.1515/crll.1874.78.46.
+
+\bibitem{Mor32}
+L.~J. Mordell, \emph{On a sum analogous to a Gauss's sum}, Quart. J. Math.
+Oxford Ser. \textbf{3} (1932), no.~1, 161--167,
+doi:10.1093/qmath/os-3.1.161.
+
+\bibitem{New80}
+D.~J. Newman, \emph{Simple analytic proof of the prime number theorem}, Amer.
+Math. Monthly \textbf{87} (1980), no.~9, 693--696,
+doi:10.1080/00029890.1980.11995126.
+
+\bibitem{use16}
+\code{user45947}, \emph{Asymptotic estimate for a random model of primes},
+MathOverflow question 233199, asked March 9, 2016, edited March 28, 2016,
+\url{https://mathoverflow.net/questions/233199}.
+
+\bibitem{Zag97}
+D.~Zagier, \emph{Newman's short proof of the prime number theorem}, Amer.
+Math. Monthly \textbf{104} (1997), no.~8, 705--708,
+doi:10.1080/00029890.1997.11990704.
+
+\end{thebibliography}
+
+\end{document}
